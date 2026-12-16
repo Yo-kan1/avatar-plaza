@@ -35,7 +35,7 @@ docker compose up --build
 
 ## ローカル開発（Docker なし）
 
-必要なもの: Go 1.23 以上、Node.js 22.18 以上
+必要なもの: Go 1.25 以上、Node.js 22.18 以上
 
 ```sh
 # ターミナル1: api（ポートは PORT で変更可。既定 8080）
