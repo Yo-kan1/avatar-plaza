@@ -14,6 +14,7 @@
 ```
 
 - web はサーバー側から api の `/healthz` を呼び、結果をトップページに表示します。
+- サンプルキャラは http://localhost:3000/avatars で確認できます（パーツの追加・差し替え: docs/avatar-parts.md）。
 - db は起動のみで、api からの接続はまだ実装していません。
 - 起動順は healthcheck により db → api → web です。
 
