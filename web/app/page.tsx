@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { fetchApiStatus } from "../lib/health";
 
 // ビルド時に固定せず、表示のたびに api の状態を確認する
@@ -10,6 +11,9 @@ export default async function Home() {
     <main>
       <h1>avatar-plaza</h1>
       <p data-api-status={status}>api: {status === "ok" ? "接続OK" : "接続できません"}</p>
+      <p>
+        <Link href="/avatars">サンプルキャラを見る</Link>
+      </p>
     </main>
   );
 }
