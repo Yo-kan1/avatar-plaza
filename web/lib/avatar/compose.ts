@@ -12,6 +12,6 @@ export function composeAvatar(avatar: AvatarData, registry: PartRegistry = PARTS
     const choice = avatar.parts[slot];
     // "toString" のような継承プロパティ名をパーツと誤認しないよう hasOwn で調べる
     if (!choice || !Object.hasOwn(registry[slot], choice.partId)) return [];
-    return [{ slot, ...choice, svg: registry[slot][choice.partId] }];
+    return [{ ...choice, slot, svg: registry[slot][choice.partId] }];
   });
 }
