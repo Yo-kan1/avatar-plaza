@@ -1,0 +1,44 @@
+services:
+  web:
+    build: ./web
+    ports:
+      - "3000:3000"
+    environment:
+      # サーバー側から参照する api の URL（compose 内のサービス名で解決）
+      API_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?copy .env.example to .env}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?copy .env.example to .env}"
+      POSTGRES_DB: "${POSTGRES_DB:?copy .env.example to .env}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ はコンテナ内の環境変数として展開させるためのエスケープ
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
