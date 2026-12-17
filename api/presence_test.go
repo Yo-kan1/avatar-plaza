@@ -332,8 +332,14 @@ func TestHubJoinNotifiesNewcomerWhenStuckMemberDrops(t *testing.T) {
 		t.Error("stuck member is still in the hub")
 	}
 	<-newcomer.send // welcome（stuck が載っている）
-	if got, want := <-newcomer.send, `{"type":"leave","id":1}`; got != want {
-		t.Errorf("newcomer message = %s, want %s", got, want)
+	select {
+	case got := <-newcomer.send:
+		if want := `{"type":"leave","id":1}`; got != want {
+			t.Errorf("newcomer message = %s, want %s", got, want)
+		}
+	default:
+		// join は同期処理なので、届いていなければ回帰（受信待ちで止まらないよう即失敗させる）
+		t.Fatal("newcomer did not receive leave for the dropped participant")
 	}
 	// 既存の参加者にも join の後に leave が届く
 	<-observer.send // join
