@@ -4,17 +4,18 @@
 
 ## 技術構成
 - web: Next.js 14 + React 18 + TypeScript（`web/`）
-- api: Go 標準ライブラリ（`api/`。WebSocket ハブは今後追加予定）
+- api: Go 標準ライブラリ + golang.org/x/net/websocket（`api/`）
 - db: PostgreSQL 16
 - ローカル開発: Docker Compose
 
 ```
 ブラウザ ──> web (localhost:3000) ──> api (localhost:8080)    db (PostgreSQL)
-             Next.js                  Go /healthz             compose 内部のみ
+   │         Next.js                  Go /healthz, /ws        compose 内部のみ
+   └───────── WebSocket /ws ─────────────┘
 ```
 
 - web はサーバー側から api の `/healthz` を呼び、結果をトップページに表示します。
-- 広場は http://localhost:3000/plaza です。クリック／タップした場所へ、自分のアバターが移動します（矢印キーも可。他の人との同期は未実装）。
+- 広場は http://localhost:3000/plaza です。クリック／タップした場所へ、自分のアバターが移動します（矢印キーも可）。同じ広場にいる人のアバターも、WebSocket でリアルタイムに表示されます（通信形式: docs/presence-protocol.md）。
 - サンプルキャラは http://localhost:3000/avatars で確認できます（パーツの追加・差し替え: docs/avatar-parts.md）。
 - db は起動のみで、api からの接続はまだ実装していません。
 - 起動順は healthcheck により db → api → web です。
@@ -51,6 +52,11 @@ npm run dev
 ```
 
 api の URL を変える場合は、web 側で `API_URL` を指定します（既定 `http://localhost:8080`）。
+
+WebSocket はブラウザから api へ直接つなぎます。web や api の URL を変える場合は、次の2つも合わせます。
+
+- web: `NEXT_PUBLIC_WS_URL`（既定 `ws://localhost:8080/ws`。ビルド時に埋め込まれるので、変えたら再ビルドが必要）
+- api: `ALLOWED_ORIGINS`（接続を許すページの Origin。カンマ区切り。既定 `http://localhost:3000,http://127.0.0.1:3000`）
 
 ### チェック
 

@@ -1,0 +1,190 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/net/websocket"
+)
+
+const (
+	// maxMessageBytes を超えるメッセージを送ってきた接続は切断する。
+	maxMessageBytes = 1024
+	// minReadInterval は1接続から続けて読む最短の間隔。大量に送る接続が、ほかの参加者のバッファを
+	// あふれさせないようにする。捨てずに読むのを遅らせるので、最後の位置は必ず届く。
+	minReadInterval = 20 * time.Millisecond
+)
+
+// defaultAllowedOrigins はローカル開発の web。
+var defaultAllowedOrigins = []string{"http://localhost:3000", "http://127.0.0.1:3000"}
+
+// allowedOrigins は接続を許すページの Origin を返す。ALLOWED_ORIGINS（カンマ区切り）で変更できる。
+func allowedOrigins() []string {
+	var origins []string
+	for origin := range strings.SplitSeq(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	if len(origins) == 0 {
+		return defaultAllowedOrigins
+	}
+	return origins
+}
+
+// presenceServer は WebSocket の接続を hub につなぐ。
+type presenceServer struct {
+	hub     *hub
+	origins []string
+	// pingInterval ごとに ping を送る。ブラウザは自動で pong を返すので、
+	// idleTimeout の間なにも届かなければ、回線が切れたとみなせる。
+	pingInterval time.Duration
+	idleTimeout  time.Duration
+	writeTimeout time.Duration
+}
+
+func newPresenceServer(origins []string) *presenceServer {
+	return &presenceServer{
+		hub:          newHub(),
+		origins:      origins,
+		pingInterval: 20 * time.Second,
+		idleTimeout:  50 * time.Second,
+		writeTimeout: 3 * time.Second,
+	}
+}
+
+func (s *presenceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// WebSocket には CORS の制限がかからず、どのページからでも接続できてしまうため、ここで確かめる。
+	if !slices.Contains(s.origins, r.Header.Get("Origin")) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+	websocket.Server{Handler: s.serve}.ServeHTTP(timeoutHijacker{w, s.idleTimeout, s.writeTimeout}, r)
+}
+
+// serve は1接続を、切断されるまで受け持つ。
+func (s *presenceServer) serve(conn *websocket.Conn) {
+	m, err := s.hub.join()
+	if err != nil {
+		log.Printf("refuse participant: %v", err)
+		conn.Close()
+		return
+	}
+	defer s.hub.active.Done()
+
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		s.write(conn, m)
+	}()
+
+	read(conn, func(position, target point) { s.hub.move(m, position, target) })
+	s.hub.leave(m)
+	<-written
+}
+
+// read は移動メッセージを読み続け、接続が切れたら戻る。
+func read(conn *websocket.Conn, onMove func(position, target point)) {
+	conn.MaxPayloadBytes = maxMessageBytes
+	for {
+		var data []byte
+		if err := websocket.Message.Receive(conn, &data); err != nil {
+			return
+		}
+		if position, target, ok := parseMove(data); ok {
+			onMove(position, target)
+		}
+		time.Sleep(minReadInterval)
+	}
+}
+
+// write は hub からのメッセージと ping を送り続ける。退室したか送信に失敗したら、接続を閉じて戻る。
+func (s *presenceServer) write(conn *websocket.Conn, m *member) {
+	defer conn.Close()
+	ticker := time.NewTicker(s.pingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case text, ok := <-m.send:
+			if !ok {
+				return
+			}
+			if err := websocket.Message.Send(conn, text); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if err := ping.Send(conn, nil); err != nil {
+				return
+			}
+		}
+	}
+}
+
+var ping = websocket.Codec{
+	Marshal: func(any) ([]byte, byte, error) { return nil, websocket.PingFrame, nil },
+}
+
+// parseMove はクライアントからの移動メッセージを読む。形式が違えば ok = false を返す。
+func parseMove(data []byte) (position, target point, ok bool) {
+	type optionalPoint struct{ X, Y *float64 }
+	var message struct {
+		Type     string
+		Position optionalPoint
+		Target   optionalPoint
+	}
+	if err := json.Unmarshal(data, &message); err != nil || message.Type != "move" {
+		return point{}, point{}, false
+	}
+	p, t := message.Position, message.Target
+	if p.X == nil || p.Y == nil || t.X == nil || t.Y == nil {
+		return point{}, point{}, false
+	}
+	return point{*p.X, *p.Y}, point{*t.X, *t.Y}, true
+}
+
+// timeoutHijacker は、WebSocket に切り替えた後の接続に timeoutConn を使わせる。
+type timeoutHijacker struct {
+	http.ResponseWriter
+	read, write time.Duration
+}
+
+func (h timeoutHijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	raw, buf, err := http.NewResponseController(h.ResponseWriter).Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	conn := timeoutConn{raw, h.read, h.write}
+	// net/http が先に読み込んでいた分があれば、それを渡してから接続の続きを読む
+	buffered := io.LimitReader(buf.Reader, int64(buf.Reader.Buffered()))
+	reader := bufio.NewReader(io.MultiReader(buffered, conn))
+	return conn, bufio.NewReadWriter(reader, bufio.NewWriter(conn)), nil
+}
+
+// timeoutConn は読み書きのたびに期限を延ばす。x/net/websocket は pong の受信を呼び出し側へ知らせず、
+// pong の返信も内部で書くため、WebSocket の層ではなく接続の層で期限を管理する。
+type timeoutConn struct {
+	net.Conn
+	read, write time.Duration
+}
+
+func (c timeoutConn) Read(b []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(c.read)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
+
+func (c timeoutConn) Write(b []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(c.write)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
+}
