@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: api/go.mod
-          cache: false # 外部依存がなく go.sum が無いため
+          cache-dependency-path: api/go.sum
       - run: go vet ./...
       - run: go test ./...
       - run: go build -o /tmp/api .

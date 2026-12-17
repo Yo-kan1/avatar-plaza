@@ -1,0 +1,326 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/net/websocket"
+)
+
+const testOrigin = "http://localhost:3000"
+
+// received は全種類のサーバーメッセージを受けられる形。
+type received struct {
+	Type         string
+	Self         participant
+	Participants []participant
+	Participant  participant
+	ID           int
+}
+
+func startServer(t *testing.T, s *presenceServer) string {
+	t.Helper()
+	srv := httptest.NewServer(newHandler(s))
+	t.Cleanup(func() {
+		s.hub.closeAll()
+		srv.Close()
+	})
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+}
+
+func dial(t *testing.T, url string) *websocket.Conn {
+	t.Helper()
+	conn, err := websocket.Dial(url, "", testOrigin)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+func receive(t *testing.T, conn *websocket.Conn, wantType string) received {
+	t.Helper()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var message received
+	if err := websocket.JSON.Receive(conn, &message); err != nil {
+		t.Fatalf("receive %s: %v", wantType, err)
+	}
+	if message.Type != wantType {
+		t.Fatalf("type = %q, want %q (%+v)", message.Type, wantType, message)
+	}
+	return message
+}
+
+func send(t *testing.T, conn *websocket.Conn, text string) {
+	t.Helper()
+	if err := websocket.Message.Send(conn, text); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+}
+
+func moveText(px, py, tx, ty float64) string {
+	return fmt.Sprintf(`{"type":"move","position":{"x":%g,"y":%g},"target":{"x":%g,"y":%g}}`, px, py, tx, ty)
+}
+
+// enterTwo は2人を順に入室させ、入室時のメッセージを読み終えた状態で返す。
+func enterTwo(t *testing.T, url string) (a, b *websocket.Conn, aID, bID int) {
+	t.Helper()
+	a = dial(t, url)
+	aID = receive(t, a, "welcome").Self.ID
+	b = dial(t, url)
+	bID = receive(t, b, "welcome").Self.ID
+	receive(t, a, "join")
+	return a, b, aID, bID
+}
+
+func TestWelcomeListsExistingParticipantsAndJoinIsBroadcast(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+
+	a := dial(t, url)
+	var raw string
+	if err := websocket.Message.Receive(a, &raw); err != nil {
+		t.Fatal(err)
+	}
+	// 形式そのものを固定する（web 側の presence.ts と docs/presence-protocol.md に対応）
+	want := `{"type":"welcome","self":{"id":1,"position":{"x":400,"y":300},"target":{"x":400,"y":300}},"participants":[]}`
+	if raw != want {
+		t.Fatalf("welcome = %s\nwant %s", raw, want)
+	}
+
+	b := dial(t, url)
+	welcome := receive(t, b, "welcome")
+	if len(welcome.Participants) != 1 || welcome.Participants[0].ID != 1 ||
+		welcome.Participants[0].Position != (point{400, 300}) {
+		t.Errorf("participants = %+v, want participant 1 at its start", welcome.Participants)
+	}
+	if join := receive(t, a, "join"); join.Participant != welcome.Self {
+		t.Errorf("join = %+v, want %+v", join.Participant, welcome.Self)
+	}
+	if welcome.Self.Position == welcome.Participants[0].Position {
+		t.Error("two newcomers start at the same position and would overlap")
+	}
+}
+
+func TestMoveReachesOthersAndLaterWelcome(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, aID, _ := enterTwo(t, url)
+
+	send(t, a, moveText(410, 310, 700, 500))
+	want := participant{ID: aID, Position: point{410, 310}, Target: point{700, 500}}
+	if got := receive(t, b, "move").Participant; got != want {
+		t.Errorf("move = %+v, want %+v", got, want)
+	}
+
+	c := dial(t, url)
+	if got := receive(t, c, "welcome").Participants[0]; got != want {
+		t.Errorf("welcome participant = %+v, want %+v", got, want)
+	}
+	// 移動は本人には返さない。次に届くのは c の入室
+	receive(t, a, "join")
+}
+
+func TestMoveIsClampedToWorld(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, _, _ := enterTwo(t, url)
+
+	send(t, a, moveText(-999, -999, 9999, 9999))
+	got := receive(t, b, "move").Participant
+	if got.Position != (point{50, 120}) || got.Target != (point{750, 600}) {
+		t.Errorf("move = %+v, want clamped to the world", got)
+	}
+}
+
+func TestDisconnectIsBroadcast(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, _, bID := enterTwo(t, url)
+
+	b.Close()
+	if got := receive(t, a, "leave").ID; got != bID {
+		t.Errorf("leave id = %d, want %d", got, bID)
+	}
+	c := dial(t, url)
+	if got := receive(t, c, "welcome").Participants; len(got) != 1 {
+		t.Errorf("participants = %+v, want only the remaining one", got)
+	}
+}
+
+func TestInvalidMessagesAreIgnored(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, _, _ := enterTwo(t, url)
+
+	for _, text := range []string{
+		``, `not json`, `null`, `[]`, `"move"`, `{}`,
+		`{"type":"unknown"}`,
+		`{"type":"move"}`,
+		`{"type":"move","position":{"x":100,"y":200}}`,
+		`{"type":"move","position":{"x":100},"target":{"x":100,"y":200}}`,
+		`{"type":"move","position":{"x":"100","y":200},"target":{"x":100,"y":200}}`,
+		`{"type":"move","position":{"x":1e999,"y":200},"target":{"x":100,"y":200}}`,
+	} {
+		send(t, a, text)
+	}
+	send(t, a, moveText(300, 400, 300, 400))
+	// 不正な分は何も配信されず、最初に届くのが正しい移動になる
+	if got := receive(t, b, "move").Participant.Position; got != (point{300, 400}) {
+		t.Errorf("position = %+v, want the valid move", got)
+	}
+}
+
+func TestOversizedMessageDisconnectsOnlyTheSender(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, aID, _ := enterTwo(t, url)
+
+	send(t, a, strings.Repeat("x", maxMessageBytes+1))
+	if got := receive(t, b, "leave").ID; got != aID {
+		t.Errorf("leave id = %d, want %d", got, aID)
+	}
+}
+
+func TestSilentConnectionTimesOutButPongKeepsAlive(t *testing.T) {
+	s := newPresenceServer(defaultAllowedOrigins)
+	s.pingInterval = 50 * time.Millisecond
+	s.idleTimeout = 500 * time.Millisecond
+	url := startServer(t, s)
+
+	// alive は受信を続けるので ping に pong が返る。silent は読まないので返らない
+	alive := dial(t, url)
+	receive(t, alive, "welcome")
+	silent := dial(t, url)
+	silentID := receive(t, silent, "welcome").Self.ID
+	receive(t, alive, "join")
+
+	if got := receive(t, alive, "leave").ID; got != silentID {
+		t.Fatalf("leave id = %d, want %d", got, silentID)
+	}
+	alive.SetReadDeadline(time.Now().Add(2 * s.idleTimeout))
+	var message received
+	err := websocket.JSON.Receive(alive, &message)
+	if netErr, ok := err.(net.Error); !ok || !netErr.Timeout() {
+		t.Errorf("alive connection: err = %v, message = %+v; want it to stay open", err, message)
+	}
+}
+
+func TestOriginCheck(t *testing.T) {
+	url := startServer(t, newPresenceServer([]string{"https://plaza.example"}))
+	for origin, want := range map[string]int{
+		"https://plaza.example": http.StatusSwitchingProtocols,
+		"https://evil.example":  http.StatusForbidden,
+		"null":                  http.StatusForbidden,
+		"":                      http.StatusForbidden,
+	} {
+		req, err := http.NewRequest(http.MethodGet, "http"+strings.TrimPrefix(url, "ws"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range map[string]string{
+			"Connection":            "Upgrade",
+			"Upgrade":               "websocket",
+			"Sec-WebSocket-Version": "13",
+			"Sec-WebSocket-Key":     "dGhlIHNhbXBsZSBub25jZQ==",
+		} {
+			req.Header.Set(key, value)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		res, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("origin %q: status = %d, want %d", origin, res.StatusCode, want)
+		}
+	}
+}
+
+func TestAllowedOrigins(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "")
+	if got := allowedOrigins(); !reflect.DeepEqual(got, defaultAllowedOrigins) {
+		t.Errorf("default = %v", got)
+	}
+	t.Setenv("ALLOWED_ORIGINS", "https://a.example, https://b.example,")
+	if got, want := allowedOrigins(), []string{"https://a.example", "https://b.example"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("origins = %v, want %v", got, want)
+	}
+}
+
+func TestCloseAllEndsConnectionsAndRefusesNewOnes(t *testing.T) {
+	s := newPresenceServer(defaultAllowedOrigins)
+	url := startServer(t, s)
+	a, _, _, _ := enterTwo(t, url)
+
+	s.hub.closeAll()
+	var message received
+	a.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err := websocket.JSON.Receive(a, &message); err == nil {
+		t.Errorf("received %+v, want the connection to be closed", message)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.hub.wait(ctx)
+	if ctx.Err() != nil {
+		t.Fatal("connections did not finish after closeAll")
+	}
+	if _, err := s.hub.join(); err != errHubClosed {
+		t.Errorf("join after close: err = %v, want %v", err, errHubClosed)
+	}
+}
+
+func TestHubRefusesWhenFull(t *testing.T) {
+	h := newHub()
+	var last *member
+	for range maxParticipants {
+		m, err := h.join()
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = m
+	}
+	if _, err := h.join(); err != errHubFull {
+		t.Fatalf("err = %v, want %v", err, errHubFull)
+	}
+	h.leave(last)
+	if _, err := h.join(); err != nil {
+		t.Errorf("join after a leave: %v", err)
+	}
+}
+
+func TestHubDropsStuckMemberWithoutBlocking(t *testing.T) {
+	h := newHub()
+	stuck, _ := h.join()
+	mover, _ := h.join()
+	// stuck の送信待ちを誰も取り出さないまま、バッファを超える数を配信する
+	for range sendBuffer + 1 {
+		h.move(mover, point{400, 300}, point{400, 300})
+	}
+	if h.members[stuck.state.ID] != nil {
+		t.Error("stuck member is still in the hub")
+	}
+	<-mover.send // welcome
+	if got, want := <-mover.send, `{"type":"leave","id":1}`; got != want {
+		t.Errorf("message = %s, want %s", got, want)
+	}
+	h.leave(stuck) // 退室済みでも二重に閉じない
+}
+
+func TestSpawnPointsAreInsideWorldAndDistinct(t *testing.T) {
+	seen := map[point]bool{}
+	for id := 1; id <= 15; id++ {
+		p := spawnPoint(id)
+		if clampToWorld(p) != p {
+			t.Errorf("spawnPoint(%d) = %+v is outside the world", id, p)
+		}
+		if seen[p] {
+			t.Errorf("spawnPoint(%d) = %+v is already used", id, p)
+		}
+		seen[p] = true
+	}
+}

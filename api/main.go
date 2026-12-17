@@ -26,9 +26,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	presence := newPresenceServer(allowedOrigins())
 	srv := &http.Server{
 		Addr:              ":" + port(),
-		Handler:           newHandler(),
+		Handler:           newHandler(presence),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -46,9 +47,12 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Shutdown は WebSocket に切り替わった接続を閉じも待ちもしないので、先に閉じ始めて後で待つ。
+	presence.hub.closeAll()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
+	presence.hub.wait(shutdownCtx)
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -62,8 +66,9 @@ func port() string {
 	return defaultPort
 }
 
-func newHandler() http.Handler {
+func newHandler(presence *presenceServer) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /ws", presence)
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	return mux
 }
