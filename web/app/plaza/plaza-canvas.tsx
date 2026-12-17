@@ -73,6 +73,12 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
     startMoving();
   }
 
+  function handleKeyUp(event: KeyboardEvent<HTMLDivElement>) {
+    heldKeys.current.delete(event.key);
+    // 反対向きのキーが打ち消し合って止まっていた場合、残ったキーの向きへ動き出す
+    if (heldKeys.current.size > 0) startMoving();
+  }
+
   return (
     <div
       role="application"
@@ -81,7 +87,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
       tabIndex={0}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      onKeyUp={(event) => heldKeys.current.delete(event.key)}
+      onKeyUp={handleKeyUp}
       onBlur={() => heldKeys.current.clear()}
       style={{
         position: "relative",
@@ -103,6 +109,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
           top: percent(position.y, WORLD.height),
           width: percent(AVATAR_SIZE.width, WORLD.width),
           aspectRatio: `${AVATAR_SIZE.width} / ${AVATAR_SIZE.height}`,
+          lineHeight: 0, // inline の svg の下にできる隙間をなくし、高さを aspectRatio どおりにする
           transform: "translate(-50%, -100%)", // 足元の中央を position に合わせる
         }}
       >
