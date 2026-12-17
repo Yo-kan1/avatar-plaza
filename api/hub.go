@@ -123,8 +123,10 @@ func (h *hub) join() (*member, error) {
 	slices.SortFunc(others, func(a, b participant) int { return a.ID - b.ID })
 	m.send <- encode(welcomeMessage{Type: "welcome", Self: m.state, Participants: others})
 
-	h.broadcast(m.state.ID, participantMessage{Type: "join", Participant: m.state})
+	// 先に登録してから配信する。配信中に詰まった参加者が外れた場合、その leave も
+	// 入室者へ届く（登録前だと welcome に載ったまま消えない参加者が残る）。
 	h.members[m.state.ID] = m
+	h.broadcast(m.state.ID, participantMessage{Type: "join", Participant: m.state})
 	h.active.Add(1)
 	return m, nil
 }

@@ -311,6 +311,37 @@ func TestHubDropsStuckMemberWithoutBlocking(t *testing.T) {
 	h.leave(stuck) // 退室済みでも二重に閉じない
 }
 
+// join の配信中に詰まった参加者が外れた場合、入室者にも leave が届くこと。
+// （登録前に配信していた頃は、welcome に載った退室済み参加者が入室者の画面に残った）
+func TestHubJoinNotifiesNewcomerWhenStuckMemberDrops(t *testing.T) {
+	h := newHub()
+	stuck, _ := h.join()
+	// stuck の送信バッファをちょうど満杯にする（welcome と join の2件＋move で上限まで）。
+	// 満杯のまま次の配信が来ると、その配信の中で外れる。
+	observer, _ := h.join()
+	<-observer.send // welcome
+	for range sendBuffer - 2 {
+		h.move(observer, point{400, 300}, point{400, 300})
+	}
+	// この join の配信で stuck が外れ、入室者にも leave が届くはず
+	newcomer, err := h.join()
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if h.members[stuck.state.ID] != nil {
+		t.Error("stuck member is still in the hub")
+	}
+	<-newcomer.send // welcome（stuck が載っている）
+	if got, want := <-newcomer.send, `{"type":"leave","id":1}`; got != want {
+		t.Errorf("newcomer message = %s, want %s", got, want)
+	}
+	// 既存の参加者にも join の後に leave が届く
+	<-observer.send // join
+	if got, want := <-observer.send, `{"type":"leave","id":1}`; got != want {
+		t.Errorf("observer message = %s, want %s", got, want)
+	}
+}
+
 func TestSpawnPointsAreInsideWorldAndDistinct(t *testing.T) {
 	seen := map[point]bool{}
 	for id := 1; id <= 15; id++ {
