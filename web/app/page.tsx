@@ -12,6 +12,9 @@ export default async function Home() {
       <h1>avatar-plaza</h1>
       <p data-api-status={status}>api: {status === "ok" ? "接続OK" : "接続できません"}</p>
       <p>
+        <Link href="/plaza">広場へ行く</Link>
+      </p>
+      <p>
         <Link href="/avatars">サンプルキャラを見る</Link>
       </p>
     </main>
