@@ -3,7 +3,7 @@ import { composeAvatar } from "./compose.ts";
 import type { AvatarData } from "./model.ts";
 import { PARTS, VIEW_BOX, type PartRegistry } from "./parts.ts";
 
-type Props = { avatar: AvatarData; width?: number; registry?: PartRegistry };
+type Props = { avatar: AvatarData; width?: number | string; registry?: PartRegistry };
 
 /**
  * アバター1体を1つの SVG として描画する。

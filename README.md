@@ -14,6 +14,7 @@
 ```
 
 - web はサーバー側から api の `/healthz` を呼び、結果をトップページに表示します。
+- 広場は http://localhost:3000/plaza です。クリック／タップした場所へ、自分のアバターが移動します（矢印キーも可。他の人との同期は未実装）。
 - サンプルキャラは http://localhost:3000/avatars で確認できます（パーツの追加・差し替え: docs/avatar-parts.md）。
 - db は起動のみで、api からの接続はまだ実装していません。
 - 起動順は healthcheck により db → api → web です。
