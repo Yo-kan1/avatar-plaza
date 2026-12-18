@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/websocket"
 )
@@ -21,6 +23,9 @@ const (
 	// minReadInterval は1接続から続けて読む最短の間隔。大量に送る接続が、ほかの参加者のバッファを
 	// あふれさせないようにする。捨てずに読むのを遅らせるので、最後の位置は必ず届く。
 	minReadInterval = 20 * time.Millisecond
+	// maxChatRunes は1回の発言の上限（文字数＝ルーン数）。超えた発言は切り捨てずに無視する。
+	// web/lib/plaza/chat.ts の MAX_CHAT_LENGTH と揃える。
+	maxChatRunes = 100
 )
 
 // defaultAllowedOrigins はローカル開発の web。
@@ -49,6 +54,8 @@ type presenceServer struct {
 	pingInterval time.Duration
 	idleTimeout  time.Duration
 	writeTimeout time.Duration
+	// chatInterval より短い間隔で届いた発言は無視する（連投対策）。無視した発言は間隔の計算に含めない。
+	chatInterval time.Duration
 }
 
 func newPresenceServer(origins []string) *presenceServer {
@@ -58,6 +65,7 @@ func newPresenceServer(origins []string) *presenceServer {
 		pingInterval: 20 * time.Second,
 		idleTimeout:  50 * time.Second,
 		writeTimeout: 3 * time.Second,
+		chatInterval: 300 * time.Millisecond,
 	}
 }
 
@@ -86,13 +94,21 @@ func (s *presenceServer) serve(conn *websocket.Conn) {
 		s.write(conn, m)
 	}()
 
-	read(conn, func(position, target point) { s.hub.move(m, position, target) })
+	var lastChat time.Time
+	read(conn, func(position, target point) { s.hub.move(m, position, target) }, func(text string) {
+		now := time.Now()
+		if !lastChat.IsZero() && now.Sub(lastChat) < s.chatInterval {
+			return
+		}
+		lastChat = now
+		s.hub.chat(m, text)
+	})
 	s.hub.leave(m)
 	<-written
 }
 
-// read は移動メッセージを読み続け、接続が切れたら戻る。
-func read(conn *websocket.Conn, onMove func(position, target point)) {
+// read は移動と発言のメッセージを読み続け、接続が切れたら戻る。発言は検証済みの文字列を渡す。
+func read(conn *websocket.Conn, onMove func(position, target point), onChat func(text string)) {
 	conn.MaxPayloadBytes = maxMessageBytes
 	for {
 		var data []byte
@@ -101,6 +117,8 @@ func read(conn *websocket.Conn, onMove func(position, target point)) {
 		}
 		if position, target, ok := parseMove(data); ok {
 			onMove(position, target)
+		} else if text, ok := parseChat(data); ok {
+			onChat(text)
 		}
 		time.Sleep(minReadInterval)
 	}
@@ -148,6 +166,34 @@ func parseMove(data []byte) (position, target point, ok bool) {
 		return point{}, point{}, false
 	}
 	return point{*p.X, *p.Y}, point{*t.X, *t.Y}, true
+}
+
+// parseChat はクライアントからの発言を読み、normalizeChat で整える。形式が違うか、配信しない発言なら ok = false。
+func parseChat(data []byte) (text string, ok bool) {
+	var message struct {
+		Type string
+		Text string
+	}
+	if err := json.Unmarshal(data, &message); err != nil || message.Type != "chat" {
+		return "", false
+	}
+	return normalizeChat(message.Text)
+}
+
+// normalizeChat は制御文字（改行・タブを含む）を取り除いてから前後の空白を落とす。
+// 空になった発言と、maxChatRunes を超える発言は ok = false（切り捨てて配信はしない）。
+// HTML のタグなどはそのまま文字列として残す。エスケープは表示する側（React のテキスト表示）が行う。
+func normalizeChat(text string) (string, bool) {
+	text = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text))
+	if text == "" || utf8.RuneCountInString(text) > maxChatRunes {
+		return "", false
+	}
+	return text, true
 }
 
 // timeoutHijacker は、WebSocket に切り替えた後の接続に timeoutConn を使わせる。

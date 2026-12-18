@@ -57,6 +57,28 @@ test("welcome で接続済みになり、それまでは移動を送らない", 
   connection.close();
 });
 
+test("発言は入室中だけ送り、送れたかを返す", async () => {
+  const { connection, sockets, receive, drop } = setup();
+  assert.equal(connection.sendChat("早すぎる"), false); // まだソケットもない
+  await nextTimers();
+  assert.equal(connection.sendChat("入室前"), false);
+  receive(JSON.stringify(WELCOME));
+  assert.equal(connection.sendChat("こんにちは"), true);
+  drop();
+  assert.equal(connection.sendChat("切断中"), false);
+  assert.deepEqual(sockets[0].sent, ['{"type":"chat","text":"こんにちは"}']);
+  connection.close();
+});
+
+test("chat メッセージも受信として渡す", async () => {
+  const { connection, messages, receive } = setup();
+  await nextTimers();
+  receive(JSON.stringify(WELCOME));
+  receive('{"type":"chat","id":2,"text":"やあ"}');
+  assert.deepEqual(messages.at(-1), { type: "chat", id: 2, text: "やあ" });
+  connection.close();
+});
+
 test("切れたらつなぎ直し、入室できるまで失敗回数を増やす", async () => {
   const { connection, sockets, statuses, failures, receive, drop } = setup();
   await nextTimers();

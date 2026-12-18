@@ -82,6 +82,11 @@ test("全員が止まっていれば stepOthers は同じ状態を返す", () =>
   assert.equal(isAnyoneMoving(state), false);
 });
 
+test("chat では参加者の状態は変わらない", () => {
+  const state = stateWith(A);
+  assert.equal(applyMessage(state, { type: "chat", id: A.id, text: "hi" }), state);
+});
+
 test("切断中は他の参加者を消し、自分の ID は残す", () => {
   assert.deepEqual(disconnected(stateWith(A, B)), stateWith());
   assert.deepEqual(disconnected(INITIAL_PRESENCE), INITIAL_PRESENCE);
@@ -94,6 +99,7 @@ test("api のメッセージを解釈する", () => {
     { type: "join", participant: A },
     { type: "move", participant: A },
     { type: "leave", id: 1 },
+    { type: "chat", id: 1, text: "<b>こんにちは</b>" },
   ];
   for (const message of messages) {
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
@@ -113,6 +119,9 @@ test("形式の違うメッセージは null にする", () => {
     '{"type":"move","participant":{"id":1,"position":{"x":"1","y":2},"target":{"x":1,"y":2}}}',
     '{"type":"move","participant":{"id":1,"position":{"x":1e999,"y":2},"target":{"x":1,"y":2}}}',
     '{"type":"leave","id":"1"}',
+    '{"type":"chat","id":1}',
+    '{"type":"chat","id":1,"text":2}',
+    '{"type":"chat","id":"1","text":"hi"}',
     new ArrayBuffer(1),
   ];
   for (const data of invalid) assert.equal(parseServerMessage(data), null, String(data));

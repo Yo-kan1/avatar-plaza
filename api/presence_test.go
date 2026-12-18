@@ -23,6 +23,7 @@ type received struct {
 	Participants []participant
 	Participant  participant
 	ID           int
+	Text         string
 }
 
 func startServer(t *testing.T, s *presenceServer) string {
@@ -63,6 +64,10 @@ func send(t *testing.T, conn *websocket.Conn, text string) {
 	if err := websocket.Message.Send(conn, text); err != nil {
 		t.Fatalf("send: %v", err)
 	}
+}
+
+func chatText(text string) string {
+	return encode(map[string]string{"type": "chat", "text": text})
 }
 
 func moveText(px, py, tx, ty float64) string {
@@ -359,5 +364,116 @@ func TestSpawnPointsAreInsideWorldAndDistinct(t *testing.T) {
 			t.Errorf("spawnPoint(%d) = %+v is already used", id, p)
 		}
 		seen[p] = true
+	}
+}
+
+func TestChatReachesEveryoneIncludingSender(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, aID, _ := enterTwo(t, url)
+
+	send(t, a, chatText("こんにちは"))
+	var raw string
+	b.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err := websocket.Message.Receive(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	// 形式そのものを固定する（web 側の presence.ts と docs/presence-protocol.md に対応）
+	if want := fmt.Sprintf(`{"type":"chat","id":%d,"text":"こんにちは"}`, aID); raw != want {
+		t.Errorf("chat = %s\nwant %s", raw, want)
+	}
+	// 本人にも同じ発言が届く（web は受信した発言だけを吹き出しにする）
+	if got := receive(t, a, "chat"); got.ID != aID || got.Text != "こんにちは" {
+		t.Errorf("sender got %+v, want its own chat", got)
+	}
+}
+
+func TestChatIsTrimmedAndInvalidChatsAreIgnored(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, _, _ := enterTwo(t, url)
+
+	for _, text := range []string{
+		`{"type":"chat"}`,
+		`{"type":"chat","text":1}`,
+		`{"type":"chat","text":null}`,
+		chatText(""),
+		chatText("   "),
+		chatText("\u3000\n\t"),
+		chatText("\u0000\u0007"),
+		chatText(strings.Repeat("あ", maxChatRunes+1)),
+	} {
+		send(t, a, text)
+	}
+	// 無視された発言は連投の間隔に数えないので、次の正しい発言はすぐ届く
+	send(t, a, chatText("  届く  "))
+	if got := receive(t, b, "chat").Text; got != "届く" {
+		t.Errorf("text = %q, want the trimmed valid chat", got)
+	}
+}
+
+func TestChatTooSoonIsIgnored(t *testing.T) {
+	s := newPresenceServer(defaultAllowedOrigins)
+	url := startServer(t, s)
+	a, b, _, _ := enterTwo(t, url)
+
+	send(t, a, chatText("1"))
+	send(t, a, chatText("2")) // 間隔が短いので無視される
+	time.Sleep(s.chatInterval + 50*time.Millisecond)
+	send(t, a, chatText("3"))
+	for _, want := range []string{"1", "3"} {
+		if got := receive(t, b, "chat").Text; got != want {
+			t.Errorf("text = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestChatHTMLIsDeliveredAsPlainText(t *testing.T) {
+	url := startServer(t, newPresenceServer(defaultAllowedOrigins))
+	a, b, _, _ := enterTwo(t, url)
+
+	text := `<img src=x onerror="alert(1)"><b>&amp;</b>`
+	send(t, a, chatText(text))
+	if got := receive(t, b, "chat").Text; got != text {
+		t.Errorf("text = %q, want it unchanged %q", got, text)
+	}
+}
+
+func TestNormalizeChat(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"hello", "hello", true},
+		{"  前後の空白  ", "前後の空白", true},
+		{"\u3000全角空白\u3000", "全角空白", true},
+		{"改行\nと\tタブ", "改行とタブ", true},             // 制御文字は取り除く（吹き出しは1行の文として扱う）
+		{"a\u0000b\u007fc\u0085d", "abcd", true}, // C0・DEL・C1
+		{"😀👍🏽", "😀👍🏽", true},
+		{strings.Repeat("あ", maxChatRunes), strings.Repeat("あ", maxChatRunes), true},
+		{strings.Repeat("😀", maxChatRunes), strings.Repeat("😀", maxChatRunes), true}, // 上限はバイト数でなく文字数
+		{strings.Repeat("あ", maxChatRunes) + "\n", strings.Repeat("あ", maxChatRunes), true},
+		{strings.Repeat("あ", maxChatRunes+1), "", false}, // 切り捨てずに無視する
+		{"", "", false},
+		{" \t\n\u3000", "", false},
+		{"\u0000", "", false},
+	} {
+		got, ok := normalizeChat(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("normalizeChat(%q) = %q, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestHubChatIgnoresMemberWhoLeft(t *testing.T) {
+	h := newHub()
+	gone, _ := h.join()
+	stay, _ := h.join()
+	<-stay.send // welcome
+	h.leave(gone)
+	<-stay.send // leave
+	h.chat(gone, "hello")
+	select {
+	case got := <-stay.send:
+		t.Errorf("received %s from a member who left", got)
+	default:
 	}
 }

@@ -1,8 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import type { AvatarData } from "../../lib/avatar/model";
 import { appearanceOf } from "../../lib/plaza/appearance";
+import {
+  MAX_CHAT_LENGTH,
+  NO_BUBBLES,
+  applyChatMessage,
+  canSendChat,
+  chatLength,
+  nextExpiry,
+  normalizeChat,
+  pruneBubbles,
+} from "../../lib/plaza/chat";
 import {
   WORLD,
   clampToWorld,
@@ -29,6 +46,7 @@ import {
   type ConnectionStatus,
   type PresenceConnection,
 } from "../../lib/plaza/presence-client";
+import { ChatBubble } from "./chat-bubble";
 import { PlazaAvatar } from "./plaza-avatar";
 
 // NEXT_PUBLIC_ の値はビルド時に埋め込まれる
@@ -44,6 +62,10 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   const [position, setPosition] = useState<Point>(START);
   const [presence, setPresence] = useState(INITIAL_PRESENCE);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  // 吹き出しは api から届いた chat だけで出す（自分の発言も配信を受けてから出す）
+  const [bubbles, setBubbles] = useState(NO_BUBBLES);
+  const [draft, setDraft] = useState("");
+  const lastChatAt = useRef<number | null>(null);
   const motion = useRef<Motion>({ position: START, target: START });
   const heldKeys = useRef(new Set<string>());
   const frame = useRef<number | null>(null);
@@ -67,11 +89,23 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
         if (next !== "offline") return;
         latestPresence.current = disconnected(latestPresence.current);
         setPresence(latestPresence.current);
+        setBubbles(NO_BUBBLES);
       },
     });
     connection.current = opened;
     return () => opened.close();
   }, []);
+
+  // いちばん早く期限が来る吹き出しに合わせて1つだけタイマーを置く
+  useEffect(() => {
+    const expiry = nextExpiry(bubbles);
+    if (expiry === null) return;
+    const timer = setTimeout(
+      () => setBubbles((current) => pruneBubbles(current, Date.now())),
+      Math.max(0, expiry - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [bubbles]);
 
   useEffect(
     () => () => {
@@ -82,6 +116,9 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   );
 
   function handleMessage(message: ServerMessage) {
+    const now = Date.now();
+    setBubbles((current) => applyChatMessage(current, message, now));
+    if (message.type === "chat") return;
     latestPresence.current = applyMessage(latestPresence.current, message);
     setPresence(latestPresence.current);
     if (message.type === "welcome") {
@@ -159,7 +196,20 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
     if (heldKeys.current.size > 0) startMoving();
   }
 
+  function handleChatSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); // Enter でも送信ボタンでもここに来る
+    const text = normalizeChat(draft);
+    const now = performance.now();
+    if (text === null || !canSendChat(lastChatAt.current, now)) return;
+    if (!connection.current?.sendChat(text)) return; // 送れなかった発言は入力欄に残す
+    lastChatAt.current = now;
+    setDraft("");
+  }
+
   const self = presence.selfId === null ? null : appearanceOf(presence.selfId);
+  const draftLength = chatLength(draft.trim());
+  const tooLong = draftLength > MAX_CHAT_LENGTH;
+  const online = status === "online";
 
   return (
     <>
@@ -195,7 +245,38 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
           label={self ? `${self.label}（あなた）` : "あなた"}
           color={self?.color}
         />
+        {[...bubbles].map(([id, bubble]) => {
+          const mine = id === presence.selfId;
+          const at = mine ? position : presence.others.get(id)?.position;
+          return at && <ChatBubble key={id} text={bubble.text} position={at} mine={mine} />;
+        })}
       </div>
+      <form
+        onSubmit={handleChatSubmit}
+        style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0 0" }}
+      >
+        <input
+          type="text"
+          aria-label="発言"
+          aria-describedby="chat-count"
+          placeholder={online ? "発言する（Enter で送信）" : "接続中のみ発言できます"}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          disabled={!online}
+          aria-invalid={tooLong}
+          autoComplete="off"
+          style={{ flex: 1, minWidth: 0, fontSize: 16 /* iOS で入力時に拡大させない */ }}
+        />
+        <span
+          id="chat-count"
+          style={{ fontSize: 12, color: tooLong ? "#c0392b" : "#666", whiteSpace: "nowrap" }}
+        >
+          {draftLength}/{MAX_CHAT_LENGTH}
+        </span>
+        <button type="submit" disabled={!online || normalizeChat(draft) === null}>
+          送信
+        </button>
+      </form>
       <p role="status" data-connection={status} style={{ fontSize: 12, margin: "4px 0" }}>
         {statusText(status, presence.others.size + 1)}
       </p>
