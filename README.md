@@ -3,7 +3,7 @@
 2Dオンライン広場。人×動物・恐竜・食べ物のデフォルメキャラ（マスコット風アバター）が集まる、小さな交流スペース。
 
 ## 技術構成
-- web: Next.js 14 + React 18 + TypeScript（`web/`）
+- web: Next.js 16 + React 19 + TypeScript（`web/`）
 - api: Go 標準ライブラリ + golang.org/x/net/websocket（`api/`）
 - db: PostgreSQL 16
 - ローカル開発: Docker Compose

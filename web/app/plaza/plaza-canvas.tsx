@@ -76,10 +76,9 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   const lastSent = useRef<SentMotion | null>(null);
   // 位置が決まったか。決まる前（入室直後で未操作）だけ、api が割り当てた位置を使う
   const placed = useRef(false);
-  const onMessage = useRef(handleMessage);
-  useEffect(() => {
-    onMessage.current = handleMessage;
-  });
+  // 最新の handleMessage は関数宣言の後ろの effect が毎回入れ直す。
+  // メッセージは WebSocket から非同期にしか届かないので、最初の1通より先に必ず入る
+  const onMessage = useRef<(message: ServerMessage) => void>(() => {});
 
   useEffect(() => {
     const opened = connectPresence({
@@ -126,6 +125,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
     if (message.type === "welcome") {
       if (placed.current) {
         // 接続前に動いた場合や再接続では、今いる位置を api に伝える
+        // eslint-disable-next-line react-hooks/purity -- WebSocket 受信時にだけ呼ばれ、描画中には呼ばれない
         sendMotion(performance.now());
       } else {
         placed.current = true;
@@ -207,6 +207,10 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
     lastChatAt.current = now;
     setDraft("");
   }
+
+  useEffect(() => {
+    onMessage.current = handleMessage;
+  });
 
   const self = presence.selfId === null ? null : appearanceOf(presence.selfId);
   const draftLength = chatLength(draft.trim());
