@@ -8,7 +8,9 @@ export type ServerMessage =
   | { type: "welcome"; self: Participant; participants: Participant[] }
   | { type: "join"; participant: Participant }
   | { type: "move"; participant: Participant }
-  | { type: "leave"; id: number };
+  | { type: "leave"; id: number }
+  /** 発言。id は発言者で、自分の発言も届く。吹き出しの扱いは chat.ts */
+  | { type: "chat"; id: number; text: string };
 
 export type PresenceState = {
   /** 自分の ID。一度も接続できていなければ null */
@@ -53,6 +55,10 @@ export function parseServerMessage(data: unknown): ServerMessage | null {
     }
     case "leave":
       return isId(message.id) ? { type: "leave", id: message.id } : null;
+    case "chat":
+      return isId(message.id) && typeof message.text === "string"
+        ? { type: "chat", id: message.id, text: message.text }
+        : null;
     default:
       return null;
   }
@@ -101,6 +107,8 @@ export function applyMessage(state: PresenceState, message: ServerMessage): Pres
       others.delete(message.id);
       return { ...state, others };
     }
+    case "chat":
+      return state;
   }
 }
 

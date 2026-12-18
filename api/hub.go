@@ -75,6 +75,16 @@ type leaveMessage struct {
 	ID   int    `json:"id"`
 }
 
+// chatMessage の ID は発言者。本人にも届くので、web は ID が自分と一致するかで見た目を分ける。
+type chatMessage struct {
+	Type string `json:"type"`
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+}
+
+// everyone を broadcast の senderID に渡すと、全員へ送る（ID は1から振るので誰とも一致しない）。
+const everyone = 0
+
 // member は入室中の1接続。state は hub.mu で保護する。
 type member struct {
 	state participant
@@ -143,6 +153,17 @@ func (h *hub) move(m *member, position, target point) {
 	h.broadcast(m.state.ID, participantMessage{Type: "move", Participant: m.state})
 }
 
+// chat は発言を本人を含む全員へ配る。text は検証済み（normalizeChat を通したもの）であること。
+// 本人にも返すのは、web が吹き出しを配信の受信だけから出すようにし、表示の出どころを1つにするため。
+func (h *hub) chat(m *member, text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.members[m.state.ID] != m {
+		return
+	}
+	h.broadcast(everyone, chatMessage{Type: "chat", ID: m.state.ID, Text: text})
+}
+
 // leave は参加者を外し、ほかの参加者へ知らせる。退室済みなら何もしない。
 func (h *hub) leave(m *member) {
 	h.mu.Lock()
@@ -185,7 +206,7 @@ func (h *hub) remove(m *member) {
 	h.broadcast(m.state.ID, leaveMessage{Type: "leave", ID: m.state.ID})
 }
 
-// broadcast は senderID 以外の全員へ送る。h.mu を取得した状態で呼ぶ。
+// broadcast は senderID 以外の全員へ送る（everyone なら全員）。h.mu を取得した状態で呼ぶ。
 func (h *hub) broadcast(senderID int, message any) {
 	text := encode(message)
 	var stuck []*member

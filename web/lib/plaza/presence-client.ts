@@ -1,4 +1,5 @@
 import type { Motion } from "./movement.ts";
+import { encodeChat } from "./chat.ts";
 import { encodeMove, parseServerMessage, reconnectDelay, type ServerMessage } from "./presence.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -17,6 +18,8 @@ type Options = {
 export type PresenceConnection = {
   /** 自分の動きを送る。接続していなければ何もしない。 */
   sendMove: (motion: Motion) => void;
+  /** 発言を送る。接続していなければ送らずに false を返す。text は normalizeChat を通したもの。 */
+  sendChat: (text: string) => boolean;
   close: () => void;
 };
 
@@ -69,6 +72,11 @@ export function connectPresence({
   return {
     sendMove(motion) {
       if (online) socket?.send(encodeMove(motion));
+    },
+    sendChat(text) {
+      if (!online || !socket) return false;
+      socket.send(encodeChat(text));
+      return true;
     },
     close() {
       clearTimeout(timer);

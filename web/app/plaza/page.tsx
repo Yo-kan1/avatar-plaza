@@ -10,6 +10,7 @@ export default function PlazaPage() {
       <h1>広場</h1>
       <p id="plaza-help">
         クリック／タップした場所へ移動します。広場を選択中は矢印キーでも動かせます。
+        下の欄から発言すると、アバターの上に吹き出しが出ます。
       </p>
       <PlazaCanvas avatar={SAMPLE_AVATARS[0]} />
     </main>
