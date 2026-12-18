@@ -14,11 +14,12 @@ import {
   MAX_CHAT_LENGTH,
   NO_BUBBLES,
   applyChatMessage,
+  bubbleClock,
   canSendChat,
   chatLength,
-  nextExpiry,
+  expireBubbles,
+  expiryDelay,
   normalizeChat,
-  pruneBubbles,
 } from "../../lib/plaza/chat";
 import {
   WORLD,
@@ -96,13 +97,14 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
     return () => opened.close();
   }, []);
 
-  // いちばん早く期限が来る吹き出しに合わせて1つだけタイマーを置く
+  // いちばん早く期限が来る吹き出しに合わせて1つだけタイマーを置く。時計は単調な bubbleClock を使い、
+  // 何も消えなかった場合も expireBubbles が状態を変えるので、この effect がタイマーを置き直す
   useEffect(() => {
-    const expiry = nextExpiry(bubbles);
-    if (expiry === null) return;
+    const delay = expiryDelay(bubbles, bubbleClock());
+    if (delay === null) return;
     const timer = setTimeout(
-      () => setBubbles((current) => pruneBubbles(current, Date.now())),
-      Math.max(0, expiry - Date.now()),
+      () => setBubbles((current) => expireBubbles(current, bubbleClock())),
+      delay,
     );
     return () => clearTimeout(timer);
   }, [bubbles]);
@@ -116,7 +118,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   );
 
   function handleMessage(message: ServerMessage) {
-    const now = Date.now();
+    const now = bubbleClock();
     setBubbles((current) => applyChatMessage(current, message, now));
     if (message.type === "chat") return;
     latestPresence.current = applyMessage(latestPresence.current, message);

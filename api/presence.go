@@ -180,20 +180,28 @@ func parseChat(data []byte) (text string, ok bool) {
 	return normalizeChat(message.Text)
 }
 
-// normalizeChat は制御文字（改行・タブを含む）を取り除いてから前後の空白を落とす。
-// 空になった発言と、maxChatRunes を超える発言は ok = false（切り捨てて配信はしない）。
+// normalizeChat は制御文字（Cc。改行・タブを含む）と書式文字（Cf。U+200B や U+FEFF など）を
+// 取り除いてから前後の空白を落とす。ただし絵文字の合成に使う ZWJ（U+200D）と ZWNJ（U+200C）は残す。
+// 空になった発言（空白と ZWJ・ZWNJ だけが残った場合を含む）と、maxChatRunes を超える発言は ok = false（切り捨てて配信はしない）。
 // HTML のタグなどはそのまま文字列として残す。エスケープは表示する側（React のテキスト表示）が行う。
+// web の normalizeChat（web/lib/plaza/chat.ts）と同じ規則にしておくこと。
 func normalizeChat(text string) (string, bool) {
 	text = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && !isJoiner(r)) {
 			return -1
 		}
 		return r
 	}, text))
-	if text == "" || utf8.RuneCountInString(text) > maxChatRunes {
+	visible := strings.ContainsFunc(text, func(r rune) bool { return !isJoiner(r) && !unicode.IsSpace(r) })
+	if !visible || utf8.RuneCountInString(text) > maxChatRunes {
 		return "", false
 	}
 	return text, true
+}
+
+// isJoiner は絵文字や文字の合成に使うゼロ幅の結合子（ZWNJ・ZWJ）か。
+func isJoiner(r rune) bool {
+	return r == '\u200c' || r == '\u200d'
 }
 
 // timeoutHijacker は、WebSocket に切り替えた後の接続に timeoutConn を使わせる。

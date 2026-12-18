@@ -13,7 +13,15 @@ export const BUBBLE_DURATION = 5000;
  */
 export const CHAT_SEND_INTERVAL = 400;
 
-/** 表示中の吹き出し1つ分。expiresAt は Date.now() と同じ基準のミリ秒。 */
+/**
+ * 吹き出しの期限に使う時計（ミリ秒）。performance.now() は単調増加で、OS の時計合わせや
+ * 手動の変更で戻らない。Date.now() だと時計が戻ったときに期限が来ないまま吹き出しが残る。
+ */
+export function bubbleClock(): number {
+  return performance.now();
+}
+
+/** 表示中の吹き出し1つ分。expiresAt は bubbleClock() と同じ基準のミリ秒。 */
 export type Bubble = { text: string; expiresAt: number };
 
 /** 発言者の参加者 ID → 吹き出し。1人につき1つで、新しい発言が前の発言を置き換える。 */
@@ -26,13 +34,20 @@ export function chatLength(text: string): number {
   return [...text].length;
 }
 
+/** 取り除く文字: 制御文字（Cc）と書式文字（Cf）。ただし絵文字の合成に使う ZWNJ・ZWJ は残す。 */
+const INVISIBLE = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu;
+
+/** 空白と ZWNJ・ZWJ だけで、見た目が空の文字列 */
+const BLANK = /^[\s\u200c\u200d]*$/u;
+
 /**
- * 送る前の発言を api と同じ規則で整える。制御文字（改行・タブを含む）を取り除いてから前後の空白を落とし、
- * 空か上限を超えていれば null（切り捨てはしない）。
+ * 送る前の発言を api（api/presence.go の normalizeChat）と同じ規則で整える。
+ * 制御文字（改行・タブを含む）と書式文字（U+200B・U+FEFF など。ZWJ・ZWNJ は残す）を取り除いてから前後の空白を落とし、
+ * 見た目が空か上限を超えていれば null（切り捨てはしない）。
  */
 export function normalizeChat(text: string): string | null {
-  const normalized = text.replace(/\p{Cc}/gu, "").trim();
-  if (normalized === "" || chatLength(normalized) > MAX_CHAT_LENGTH) return null;
+  const normalized = text.replace(INVISIBLE, "").trim();
+  if (BLANK.test(normalized) || chatLength(normalized) > MAX_CHAT_LENGTH) return null;
   return normalized;
 }
 
@@ -75,6 +90,21 @@ export function nextExpiry(bubbles: Bubbles): number | null {
     if (earliest === null || expiresAt < earliest) earliest = expiresAt;
   }
   return earliest;
+}
+
+/** 次の期限までタイマーを待つ時間（ミリ秒）。期限を過ぎていれば 0、吹き出しがなければ null。 */
+export function expiryDelay(bubbles: Bubbles, now: number): number | null {
+  const expiry = nextExpiry(bubbles);
+  return expiry === null ? null : Math.max(0, expiry - now);
+}
+
+/**
+ * 期限タイマーが発火したときの次の状態。期限切れを消す。タイマーが期限より早く発火して
+ * 何も消えなかった場合は、中身が同じ別の Map を返す（状態が変わったことにしてタイマーを置き直させる）。
+ */
+export function expireBubbles(bubbles: Bubbles, now: number): Bubbles {
+  const next = pruneBubbles(bubbles, now);
+  return next === bubbles && bubbles.size > 0 ? new Map(bubbles) : next;
 }
 
 /**

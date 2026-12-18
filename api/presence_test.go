@@ -455,6 +455,20 @@ func TestNormalizeChat(t *testing.T) {
 		{"", "", false},
 		{" \t\n\u3000", "", false},
 		{"\u0000", "", false},
+		// 書式文字（Cf）は取り除く。ゼロ幅だけの発言は見た目が空なので無視する
+		{"\u200b", "", false},
+		{"\u200b\u2060\u00ad\u200e\u202e", "", false},
+		{"\u200d\u200c", "", false}, // 残す結合子だけでも見た目は空
+		{" \u200d \u3000", "", false},
+		{"a\u200bb\u2060c", "abc", true},
+		// 絵文字の合成に使う ZWJ・ZWNJ は残す
+		{"👨\u200d👩\u200d👧", "👨\u200d👩\u200d👧", true},
+		{"🏳️\u200d🌈", "🏳️\u200d🌈", true},
+		{"a\u200cb", "a\u200cb", true},
+		// U+FEFF（BOM）は TrimSpace では落ちないが、Cf として取り除く
+		{"\ufeffhello\ufeff", "hello", true},
+		{"\ufeff 前後 \ufeff", "前後", true},
+		{"\ufeff", "", false},
 	} {
 		got, ok := normalizeChat(tc.in)
 		if got != tc.want || ok != tc.ok {

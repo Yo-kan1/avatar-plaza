@@ -7,10 +7,13 @@ import {
   MAX_CHAT_LENGTH,
   NO_BUBBLES,
   applyChatMessage,
+  bubbleClock,
   bubblePlacement,
   canSendChat,
   chatLength,
   encodeChat,
+  expireBubbles,
+  expiryDelay,
   nextExpiry,
   normalizeChat,
   pruneBubbles,
@@ -33,6 +36,20 @@ test("発言は前後の空白と制御文字を落とし、空なら送らな�
   for (const empty of ["", "   ", "\n\t　", "\u0000"]) {
     assert.equal(normalizeChat(empty), null, JSON.stringify(empty));
   }
+});
+
+test("書式文字（ゼロ幅など）は取り除き、見た目が空なら送らない。ZWJ・ZWNJ は残す", () => {
+  for (const blank of ["\u200b", "\u200b\u2060\u00ad\u200e\u202e", "\u200d\u200c", " \u200d \u3000", "\ufeff"]) {
+    assert.equal(normalizeChat(blank), null, JSON.stringify(blank));
+  }
+  assert.equal(normalizeChat("a\u200bb\u2060c"), "abc");
+  // 絵文字の合成に使う ZWJ と、ZWNJ は残す
+  for (const joined of ["👨\u200d👩\u200d👧", "🏳️\u200d🌈", "a\u200cb"]) {
+    assert.equal(normalizeChat(joined), joined, JSON.stringify(joined));
+  }
+  // U+FEFF（BOM）は取り除く（api と同じ結果になる）
+  assert.equal(normalizeChat("\ufeffhello\ufeff"), "hello");
+  assert.equal(normalizeChat("\ufeff 前後 \ufeff"), "前後");
 });
 
 test("上限は文字数で数え、超えたら切り捨てずに送らない", () => {
@@ -78,6 +95,38 @@ test("期限が来た吹き出しだけを消し、何も消えなければ同�
 test("次に消える時刻は、いちばん早い期限", () => {
   assert.equal(nextExpiry(NO_BUBBLES), null);
   assert.equal(nextExpiry(bubblesOf([1, "a", NOW + 5], [2, "b", NOW + 2])), NOW + 2);
+});
+
+test("タイマーの待ち時間は次の期限まで。過ぎていれば 0", () => {
+  assert.equal(expiryDelay(NO_BUBBLES, NOW), null);
+  const bubbles = bubblesOf([1, "a", NOW + 5], [2, "b", NOW + 2]);
+  assert.equal(expiryDelay(bubbles, NOW), 2);
+  assert.equal(expiryDelay(bubbles, NOW + 10), 0);
+});
+
+test("タイマー発火時: 期限切れを消す。何も消えなければ別の Map を返してタイマーを置き直させる", () => {
+  const bubbles = bubblesOf([1, "古い", NOW], [2, "新しい", NOW + 1]);
+  assert.deepEqual(expireBubbles(bubbles, NOW), bubblesOf([2, "新しい", NOW + 1]));
+  // 期限より早く発火した（時計が期限に届いていない）場合も、状態は変わったことにする
+  const early = expireBubbles(bubbles, NOW - 1);
+  assert.notEqual(early, bubbles);
+  assert.deepEqual(early, bubbles);
+  assert.equal(expiryDelay(early, NOW - 1), 1);
+  // 吹き出しがなければ何もしない
+  assert.equal(expireBubbles(NO_BUBBLES, NOW), NO_BUBBLES);
+});
+
+test("期限の時計は壁時計（Date.now）が戻っても戻らない", (t) => {
+  let wall = Date.now();
+  t.mock.method(Date, "now", () => (wall -= 60_000)); // 呼ぶたびに1分戻る
+  let previous = bubbleClock();
+  for (let i = 0; i < 100; i++) {
+    const before = wall;
+    assert.ok(Date.now() < before); // 壁時計は戻っている
+    const now = bubbleClock();
+    assert.ok(now >= previous, `${now} < ${previous}`);
+    previous = now;
+  }
 });
 
 test("受信: chat で出し、leave でその人の分を消し、welcome で全て消す", () => {
