@@ -34,7 +34,7 @@ test("目標が現在地と同じなら動かず、到着済みと判定する",
   assert.ok(!hasArrived({ position: p, target: { x: 123, y: 457 } }));
 });
 
-test("移動距離が 0 や負でも、行き過ぎや NaN にならない", () => {
+test("移動距離が 0 や負でも NaN にならない（負の距離の挙動は現状の記録で、仕様ではない）", () => {
   const from = { x: 0, y: 0 };
   const to = { x: 30, y: 40 };
   assert.deepEqual(moveToward(from, to, 0), from);

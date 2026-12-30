@@ -93,7 +93,7 @@ func TestParseChat(t *testing.T) {
 }
 
 func TestIsJoiner(t *testing.T) {
-	for r, want := range map[rune]bool{'‌': true, '‍': true, '​': false, '\uFEFF': false, ' ': false, 'a': false} {
+	for r, want := range map[rune]bool{'\u200c': true, '\u200d': true, '\u200b': false,'\uFEFF': false, ' ': false, 'a': false} {
 		if got := isJoiner(r); got != want {
 			t.Errorf("isJoiner(%U) = %v, want %v", r, got, want)
 		}
