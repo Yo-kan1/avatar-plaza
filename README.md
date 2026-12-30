@@ -16,9 +16,22 @@
 
 - web はサーバー側から api の `/healthz` を呼び、結果をトップページに表示します。
 - 広場は http://localhost:3000/plaza です。クリック／タップした場所へ、自分のアバターが移動します（矢印キーも可）。同じ広場にいる人のアバターも、WebSocket でリアルタイムに表示されます（通信形式: docs/presence-protocol.md）。
+- 広場の下の入力欄から発言すると、アバターの頭の上に吹き出しが出ます（チャットの仕様: docs/presence-protocol.md）。
 - サンプルキャラは http://localhost:3000/avatars で確認できます（パーツの追加・差し替え: docs/avatar-parts.md）。
-- db は起動のみで、api からの接続はまだ実装していません。
-- 起動順は healthcheck により db → api → web です。
+
+## 現状の範囲
+
+実装済み（コードとテストで確認できるもの）:
+- 広場の表示と、クリック／タップ・矢印キーでの移動（`web/app/plaza/`、`web/lib/plaza/movement.ts`）
+- WebSocket による入退室と位置の同期（`api/hub.go`、`api/presence.go`、`web/lib/plaza/presence*.ts`）
+- チャット吹き出し（`web/app/plaza/chat-bubble.tsx`、`web/lib/plaza/chat.ts`）
+- SVG パーツ合成のサンプルキャラ3種（人×猫・人×恐竜・人×ケーキ。`web/lib/avatar/`）
+
+未実装・未確定（現時点では動きません。実装の約束でもありません）:
+- キャラの最終的な見た目: 未確定です。いまのサンプルキャラは仮で、差し替えられる構造にしてあります。広場での見た目は参加IDから自動で決まり、選ぶ画面はありません（`web/lib/plaza/appearance.ts`）。
+- 認証・ユーザー登録: ありません。参加者は入室ごとに番号が振られる匿名の「ゲスト」で、つなぎ直すと番号が変わります。
+- db への接続: db は起動のみで、api からは使っていません。発言や位置は保存しません。
+- デプロイ・公開URL: リポジトリにデプロイ設定はありません。動かせるのはローカル（下記）だけです。
 
 ## 起動手順（Docker Compose）
 
@@ -31,6 +44,8 @@ docker compose up --build
 
 - web: http://localhost:3000 （「api: 接続OK」と表示されれば疎通しています）
 - api: http://localhost:8080/healthz （`{"status":"ok"}`）
+
+起動順は healthcheck により db → api → web です。
 
 停止は `docker compose down` です。db のデータは名前付きボリューム `db-data` に残ります。
 
@@ -70,7 +85,14 @@ go vet ./... && go test ./... && go build -o bin/api .
 
 CI（`.github/workflows/ci.yml`）では、これに加えて compose の設定検証と、3サービスの起動・疎通確認を行います。
 
-## 開発の進め方
-- 計画: docs/DEVELOPMENT_PLAN.md
-- タスク: GitHub Issues（1 Issue = 1 PR）
-- こだわりメモ: docs/craft-notes.md
+- テストの置き場所: web は `web/lib/**/*.test.ts`（Node 標準の `node --test`）、api は `api/*_test.go`。
+- lint は web の `npm run lint`（ESLint、警告0件で通す設定）と api の `go vet ./...`。
+- CI は main への push と pull request で動き、web・api・compose の3ジョブを実行します。結果は GitHub の Actions タブで確認できます。
+- 実行結果の数値はこのREADMEには載せていません。上のコマンドで再現してください。
+
+## 開発の進め方と証跡の辿り方
+- 計画（フェーズと完了条件）: docs/DEVELOPMENT_PLAN.md
+- タスク: GitHub Issues（1 Issue = 1 PR）。変更の内容は各 PR に残ります。
+- こだわりメモ（PRごとの設計判断と30秒説明）: docs/craft-notes.md
+- 設計の決めた理由: docs/avatar-parts.md（アバター）、docs/presence-protocol.md（通信形式）
+- 秘密情報: `.env` は `.gitignore` 済みで、コミットするのは仮値の `.env.example` だけです。
