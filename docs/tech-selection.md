@@ -22,7 +22,7 @@
 | web | Next.js 16（`^16.5.3`）+ React 19（`^19.3.1`）+ TypeScript 5.9 系（`^5.9.3`）。Node.js 22.18 以上（`engines`）。ESLint 9 系（`^9.39.5`）。テストは Node 標準の `node --test` | `web/package.json` |
 | api | Go 1.25。標準ライブラリ + `golang.org/x/net/websocket`。`go.mod` の `require` は `golang.org/x/net v0.49.0` のみ（直接の外部依存はこれだけ） | `api/go.mod` |
 | db | PostgreSQL 16（`postgres:16-alpine`）。**api から未接続で、起動のみ**。発言や位置は保存しない | `compose.yaml` |
-| ローカル開発 | Docker Compose（web / api / db の3サービス）。healthcheck で db → api → web の順に起動 | `compose.yaml`、`web/Dockerfile`、`api/Dockerfile` |
+| ローカル開発・実行環境 | Docker Compose（web / api / db の3サービス）。healthcheck で db → api → web の順に起動 | `compose.yaml`、`web/Dockerfile`、`api/Dockerfile` |
 | CI | GitHub Actions。web・api・compose の3ジョブ（型検査・lint・テスト・ビルド、compose の起動と疎通確認） | `.github/workflows/ci.yml` |
 | 通信 | ブラウザから api へ WebSocket（`/ws`）で直接接続 | `README.md`、[presence-protocol.md](presence-protocol.md) |
 | アバター描画 | SVG パーツ文字列の合成 | [avatar-parts.md](avatar-parts.md) |
