@@ -69,18 +69,18 @@ test("上限は文字数で数え、超えたら切り捨てずに送らない",
 test("カウンタ用の文字数は送信時の整形後の文字数と一致する（Issue #19）", () => {
   const max = "あ".repeat(MAX_CHAT_LENGTH);
   // 除去される文字（ゼロ幅スペース・BOM・制御文字・前後の空白）は数えない
-  for (const noisy of [max + "​", "​" + max, ` ${max}\n`, "﻿" + max + "⁠", max.slice(1) + "\u0000あ"]) {
+  for (const noisy of [max + "\u200b", "\u200b" + max, ` ${max}\n`, "\ufeff" + max + "\u2060", max.slice(1) + "\u0000あ"]) {
     assert.equal(draftLength(noisy), MAX_CHAT_LENGTH, JSON.stringify(noisy));
     assert.equal(draftLength(noisy), chatLength(cleanChat(noisy)));
     assert.equal(normalizeChat(noisy), cleanChat(noisy)); // 上限ちょうどなので送れる
   }
   // 上限超えは、カウンタが超過を示すときだけ送れない
-  const over = max + "あ​";
+  const over = max + "あ\u200b";
   assert.equal(draftLength(over), MAX_CHAT_LENGTH + 1);
   assert.equal(normalizeChat(over), null);
   // 残す文字（ZWJ）は数える。見た目が空なら 0
-  assert.equal(draftLength("👨‍👩"), 3);
-  assert.equal(draftLength("​ \n"), 0);
+  assert.equal(draftLength("👨\u200d👩"), 3);
+  assert.equal(draftLength("\u200b \n"), 0);
 });
 
 test("HTML を含む発言もそのままの文字列として送る", () => {
