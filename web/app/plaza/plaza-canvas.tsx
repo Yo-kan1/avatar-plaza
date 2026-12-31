@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -13,6 +14,8 @@ import { appearanceOf } from "../../lib/plaza/appearance";
 import {
   MAX_CHAT_LENGTH,
   NO_BUBBLES,
+  NO_CHAT_LOG,
+  applyChatLog,
   applyChatMessage,
   bubbleClock,
   canSendChat,
@@ -53,6 +56,20 @@ import { PlazaAvatar } from "./plaza-avatar";
 // NEXT_PUBLIC_ の値はビルド時に埋め込まれる
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8080/ws";
 
+/** 画面には出さず、スクリーンリーダーにだけ読ませるためのスタイル */
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+  listStyle: "none",
+};
+
 const START = { x: WORLD.width / 2, y: WORLD.height / 2 };
 
 /**
@@ -65,6 +82,8 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   // 吹き出しは api から届いた chat だけで出す（自分の発言も配信を受けてから出す）
   const [bubbles, setBubbles] = useState(NO_BUBBLES);
+  // 読み上げ用の発言履歴（視覚的には隠し、role="log" で伝える）
+  const [chatLog, setChatLog] = useState(NO_CHAT_LOG);
   const [draft, setDraft] = useState("");
   const lastChatAt = useRef<number | null>(null);
   const motion = useRef<Motion>({ position: START, target: START });
@@ -119,6 +138,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   function handleMessage(message: ServerMessage) {
     const now = bubbleClock();
     setBubbles((current) => applyChatMessage(current, message, now));
+    setChatLog((current) => applyChatLog(current, message, (id) => appearanceOf(id).label));
     if (message.type === "chat") return;
     latestPresence.current = applyMessage(latestPresence.current, message);
     setPresence(latestPresence.current);
@@ -257,6 +277,11 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
           return at && <ChatBubble key={id} text={bubble.text} position={at} mine={mine} />;
         })}
       </div>
+      <ol role="log" aria-label="発言の履歴" style={VISUALLY_HIDDEN}>
+        {chatLog.map((entry) => (
+          <li key={entry.seq}>{entry.text}</li>
+        ))}
+      </ol>
       <form
         onSubmit={handleChatSubmit}
         style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0 0" }}
