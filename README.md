@@ -8,6 +8,8 @@
 - db: PostgreSQL 16
 - ローカル開発: Docker Compose
 
+各技術の位置づけの比較と、採用しなかった選択肢の整理は [docs/tech-selection.md](docs/tech-selection.md) にあります（後付けの整理で、選んだ理由は作者の記入欄に分けてあります）。
+
 ```
 ブラウザ ──> web (localhost:3000) ──> api (localhost:8080)    db (PostgreSQL)
    │         Next.js                  Go /healthz, /ws        compose 内部のみ
