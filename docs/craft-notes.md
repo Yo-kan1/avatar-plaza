@@ -149,10 +149,10 @@ READMEの説明とコードがずれないようにする整理です。動く�
 3. **比較は一般論のトレードオフとして書いた**: 「常に速い」のような断定を避け、メリットとデメリットを並べ、各表の後の「この構成での位置づけ」も選んだ理由の断定にしていない。db は「保存なし（現状）」を実態として先に示し、PostgreSQL を使いこなしているようには書いていない。
 
 ### 数字（実測）
-- 比較した領域: 5（フロントエンド基盤・api と WebSocket・db・ローカル開発環境・アバター描画）× 各3選択肢 = 15案
+- 比較した領域: 5（フロントエンド基盤・api と WebSocket・db・ローカル開発・実行環境・アバター描画）× 各3選択肢 = 15案
 - 「未記載」と明記した要件項目: 3（想定利用者像・課題の根拠・公開範囲と規模）
 - 作者記入欄（未記入）: 5行
-- 裏取りした実ファイル: 8（内容まで確認: `web/package.json`・`api/go.mod`・`compose.yaml`・`.github/workflows/ci.yml`・`api/presence.go`・`README.md`・`docs/avatar-parts.md`・`docs/DEVELOPMENT_PLAN.md`。DEVELOPMENT_PLAN は Phase 1〜5 の見出しと完了条件を読んだ）。存在のみ確認で内容は再読していないもの: 3（`web/Dockerfile`・`api/Dockerfile`・`docs/presence-protocol.md`）。なお `avatar-parts.md` が挙げる `web/lib/avatar/` の各ファイルは今回開いておらず、数に含めていない
+- 裏取りした実ファイル: 11（すべて内容まで確認。初回の確認 8: `web/package.json`・`api/go.mod`・`compose.yaml`・`.github/workflows/ci.yml`・`api/presence.go`・`README.md`・`docs/avatar-parts.md`・`docs/DEVELOPMENT_PLAN.md`。DEVELOPMENT_PLAN は Phase 1〜5 の見出しと完了条件を読んだ。再レビュー指摘を受けた追加確認 3: `web/Dockerfile`・`api/Dockerfile`・`docs/presence-protocol.md`。3つを開いて読み、§2 の「Docker Compose 3サービス・healthcheck で db → api → web の順」は `compose.yaml` の `depends_on`（`service_healthy`）と一致、「ブラウザから api へ WebSocket `/ws` で直接接続」は `presence-protocol.md` 冒頭の記述と一致した。両 Dockerfile は web が Node 22 の standalone 出力、api が Go 1.25 でビルドし alpine 上で実行する構成で、§2 の記述と矛盾しない）。存在のみ確認のものは 0。なお `avatar-parts.md` が挙げる `web/lib/avatar/` の各ファイルは今回開いておらず、数に含めていない
 
 ### 30秒で話せる説明（下書き。AI が書いた骨子で、本人の言葉ではありません）
 web は Next.js + React、api は Go の標準ライブラリと WebSocket、db は PostgreSQL を Docker Compose で動かす構成です。ただし db は起動しているだけで api からは使っておらず、認証もデプロイもありません。この文書は、その構成をあとから並べ直した比較で、他の選択肢と何が違うかをトレードオフとして整理しています。実際に選んだ理由は後付けで作らず、作者が書く欄を別に空けてあります。
