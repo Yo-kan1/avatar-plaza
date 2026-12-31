@@ -3,9 +3,13 @@ import { test } from "node:test";
 import {
   BUBBLE_DURATION,
   BUBBLE_MAX_WIDTH,
+  CHAT_LOG_LIMIT,
   CHAT_SEND_INTERVAL,
   MAX_CHAT_LENGTH,
   NO_BUBBLES,
+  NO_CHAT_LOG,
+  appendLog,
+  applyChatLog,
   applyChatMessage,
   bubbleClock,
   bubblePlacement,
@@ -165,6 +169,38 @@ test("受信: chat で出し、leave でその人の分を消し、welcome で�
 
   const me = { id: 3, position: { x: 400, y: 300 }, target: { x: 400, y: 300 } };
   assert.equal(applyChatMessage(bubbles, { type: "welcome", self: me, participants: [] }, NOW).size, 0);
+});
+
+test("読み上げ用の履歴: 「発言者: 本文」を追加順に並べ、元の配列は変えない", () => {
+  const first = appendLog(NO_CHAT_LOG, "うさぎ", "こんにちは");
+  const second = appendLog(first, "くま", "やあ");
+  assert.deepEqual(second.map((e) => e.text), ["うさぎ: こんにちは", "くま: やあ"]);
+  assert.equal(first.length, 1);
+  assert.equal(NO_CHAT_LOG.length, 0);
+  assert.equal(new Set(second.map((e) => e.seq)).size, 2); // key が重ならない
+});
+
+test("読み上げ用の履歴は直近の上限件数だけ残し、古い順に捨てる。seq は重ならない", () => {
+  let log = NO_CHAT_LOG;
+  for (let i = 1; i <= CHAT_LOG_LIMIT + 5; i++) log = appendLog(log, "a", `発言${i}`);
+  assert.equal(CHAT_LOG_LIMIT, 20);
+  assert.equal(log.length, CHAT_LOG_LIMIT);
+  assert.equal(log[0].text, "a: 発言6");
+  assert.equal(log.at(-1)?.text, `a: 発言${CHAT_LOG_LIMIT + 5}`);
+  assert.equal(new Set(log.map((e) => e.seq)).size, CHAT_LOG_LIMIT);
+});
+
+test("履歴の受信: chat で足し、welcome で消し、ほかのメッセージでは変えない。本文はそのままの文字列", () => {
+  const label = (id: number) => `参加者${id}`;
+  const html = '<b onclick="x()">太字</b>';
+  let log = applyChatLog(NO_CHAT_LOG, { type: "chat", id: 2, text: html }, label);
+  assert.deepEqual(log.map((e) => e.text), [`参加者2: ${html}`]);
+  assert.equal(applyChatLog(log, { type: "leave", id: 2 }, label), log);
+
+  const me = { id: 3, position: { x: 1, y: 2 }, target: { x: 1, y: 2 } };
+  log = applyChatLog(log, { type: "welcome", self: me, participants: [] }, label);
+  assert.equal(log.length, 0);
+  assert.equal(applyChatLog(log, { type: "welcome", self: me, participants: [] }, label), log);
 });
 
 test("吹き出しは頭の上の中央に出し、広場の端では切れない側へ寄せる", () => {

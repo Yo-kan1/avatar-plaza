@@ -137,6 +137,38 @@ export function applyChatMessage(bubbles: Bubbles, message: ServerMessage, now: 
   }
 }
 
+/** 読み上げ用の発言履歴に残す件数の上限 */
+export const CHAT_LOG_LIMIT = 20;
+
+/** 読み上げ用の履歴1件。seq は通し番号（React の key 用）。 */
+export type ChatLogEntry = { seq: number; text: string };
+
+export type ChatLog = readonly ChatLogEntry[];
+
+export const NO_CHAT_LOG: ChatLog = [];
+
+/** 履歴の末尾に「{発言者}: {本文}」を足し、直近 CHAT_LOG_LIMIT 件だけ残す。元の配列は変えない。 */
+export function appendLog(log: ChatLog, speaker: string, text: string): ChatLog {
+  const seq = (log.at(-1)?.seq ?? 0) + 1;
+  return [...log, { seq, text: `${speaker}: ${text}` }].slice(-CHAT_LOG_LIMIT);
+}
+
+/** 受信したメッセージを読み上げ用の履歴に反映する。welcome（入室・再接続）で消し、chat で足す。 */
+export function applyChatLog(
+  log: ChatLog,
+  message: ServerMessage,
+  labelOf: (id: number) => string,
+): ChatLog {
+  switch (message.type) {
+    case "welcome":
+      return log.length === 0 ? log : NO_CHAT_LOG;
+    case "chat":
+      return appendLog(log, labelOf(message.id), message.text);
+    default:
+      return log;
+  }
+}
+
 /** 吹き出しの最大幅（論理座標）。長い文は折り返す。 */
 export const BUBBLE_MAX_WIDTH = 240;
 
