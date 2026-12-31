@@ -14,6 +14,8 @@
    └───────── WebSocket /ws ─────────────┘
 ```
 
+各技術の位置づけの比較と、採用しなかった選択肢の整理は [docs/tech-selection.md](docs/tech-selection.md) にあります（後付けの整理で、選んだ理由は作者の記入欄に分けてあります）。
+
 - web はサーバー側から api の `/healthz` を呼び、結果をトップページに表示します。
 - 広場は http://localhost:3000/plaza です。クリック／タップした場所へ、自分のアバターが移動します（矢印キーも可）。同じ広場にいる人のアバターも、WebSocket でリアルタイムに表示されます（通信形式: docs/presence-protocol.md）。
 - 広場の下の入力欄から発言すると、アバターの頭の上に吹き出しが出ます（チャットの仕様: docs/presence-protocol.md）。
