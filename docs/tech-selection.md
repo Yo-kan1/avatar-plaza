@@ -54,7 +54,7 @@
 |---|---|---|
 | **Go 標準ライブラリ + `x/net/websocket`（現構成）** | 外部依存を最小にできる。Go は並行処理（goroutine）を言語機能として持つ。単一バイナリで配布しやすい | `x/net/websocket` は、受け取った ping への pong 返信はパッケージ内で自動処理される一方、こちらから ping を送る専用のメソッドはなく、`api/presence.go` で `PingFrame` を返す `websocket.Codec`（変数 `ping`）を自前で定義して `ping.Send` で送っている。接続の期限管理（`timeoutConn`）も自前で組んでいる。Go に不慣れだと習得コストがある |
 | Go + 外部 WebSocket ライブラリ（例: gorilla/websocket、coder/websocket など） | ping/pong・圧縮・バッファ制御などが整っていることが多い | 依存が増え、メンテナンス状況の確認が要る。選択肢ごとに API の作法が違う |
-| Node.js + `ws` などのライブラリ | web と同じ TypeScript で書け、型や処理を共有しやすい。WebSocket 周りの資料が豊富 | 並行処理はイベントループが前提で、CPU を使う処理が増えると工夫が要る。実行環境に Node が必要 |
+| Node.js + `ws` などのライブラリ | web と同じ TypeScript で書け、型や処理を共有しやすい。WebSocket 周りの資料が豊富 | 並行処理はイベントループが前提で、CPU を使う処理が増えると工夫が要る。実行環境に Node が必要（ただし web がすでに Node 22 を前提にしているため、この構成では追加の負担は小さい） |
 
 **この構成での位置づけ**: web が TypeScript、api が Go と、言語が分かれている。型の共有はできず、通信形式は文書（[presence-protocol.md](presence-protocol.md)）とテストで揃える形になる。依存が `x/net` だけに収まっている反面、WebSocket の細部を自前で補っている箇所がある、というトレードオフの位置にある。
 
@@ -108,7 +108,7 @@
 | 技術 | 実際に選んだ理由（作者の言葉） | 検討した他の案 |
 |---|---|---|
 | フロントエンド基盤（Next.js + React） | （未記入） | （未記入） |
-| api の言語・WebSocket（Go + `x/net/websocket`） | （未記入） | （未記入） |
+| api の言語・WebSocket 実装（Go + `x/net/websocket`） | （未記入） | （未記入） |
 | データベース（PostgreSQL を compose に置いた理由） | （未記入） | （未記入） |
 | ローカル開発・実行環境（Docker Compose） | （未記入） | （未記入） |
 | アバター描画（SVG パーツ合成） | （未記入） | （未記入） |
