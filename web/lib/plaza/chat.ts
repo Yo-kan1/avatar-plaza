@@ -41,12 +41,25 @@ const INVISIBLE = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu;
 const BLANK = /^[\s\u200c\u200d]*$/u;
 
 /**
- * 送る前の発言を api（api/presence.go の normalizeChat）と同じ規則で整える。
- * 制御文字（改行・タブを含む）と書式文字（U+200B・U+FEFF など。ZWJ・ZWNJ は残す）を取り除いてから前後の空白を落とし、
+ * 発言の整形だけを行う（空・上限の判定はしない）。api の normalizeChat と同じ規則。
+ * 制御文字（改行・タブを含む）と書式文字（U+200B・U+FEFF など。ZWJ・ZWNJ は残す）を取り除いてから前後の空白を落とす。
+ * 送信（normalizeChat）と入力欄の文字数カウンタ（draftLength）が同じ規則を共有するための関数。
+ */
+export function cleanChat(text: string): string {
+  return text.replace(INVISIBLE, "").trim();
+}
+
+/** 入力欄の文字数カウンタ用。送信時と同じ整形（cleanChat）をした後の文字数。 */
+export function draftLength(text: string): number {
+  return chatLength(cleanChat(text));
+}
+
+/**
+ * 送る前の発言を api（api/presence.go の normalizeChat）と同じ規則で整える（整形は cleanChat）。
  * 見た目が空か上限を超えていれば null（切り捨てはしない）。
  */
 export function normalizeChat(text: string): string | null {
-  const normalized = text.replace(INVISIBLE, "").trim();
+  const normalized = cleanChat(text);
   if (BLANK.test(normalized) || chatLength(normalized) > MAX_CHAT_LENGTH) return null;
   return normalized;
 }

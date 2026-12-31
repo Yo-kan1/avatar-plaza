@@ -16,7 +16,7 @@ import {
   applyChatMessage,
   bubbleClock,
   canSendChat,
-  chatLength,
+  draftLength,
   expireBubbles,
   expiryDelay,
   normalizeChat,
@@ -213,8 +213,8 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
   });
 
   const self = presence.selfId === null ? null : appearanceOf(presence.selfId);
-  const draftLength = chatLength(draft.trim());
-  const tooLong = draftLength > MAX_CHAT_LENGTH;
+  const draftCount = draftLength(draft); // 送信時と同じ整形後の文字数
+  const tooLong = draftCount > MAX_CHAT_LENGTH;
   const online = status === "online";
 
   return (
@@ -277,7 +277,7 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
           id="chat-count"
           style={{ fontSize: 12, color: tooLong ? "#c0392b" : "#666", whiteSpace: "nowrap" }}
         >
-          {draftLength}/{MAX_CHAT_LENGTH}
+          {draftCount}/{MAX_CHAT_LENGTH}
         </span>
         <button type="submit" disabled={!online || normalizeChat(draft) === null}>
           送信
