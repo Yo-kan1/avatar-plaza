@@ -1,3 +1,4 @@
+import { BUBBLE_A11Y_ATTRS } from "../../lib/plaza/bubble-a11y";
 import { BUBBLE_MAX_WIDTH, bubblePlacement } from "../../lib/plaza/chat";
 import { WORLD, type Point } from "../../lib/plaza/movement";
 
@@ -20,6 +21,7 @@ export function ChatBubble({ text, position, mine }: Props) {
   const colors = mine ? MINE_STYLE : OTHERS_STYLE;
   return (
     <div
+      {...BUBBLE_A11Y_ATTRS}
       data-mine={mine}
       style={{
         position: "absolute",
