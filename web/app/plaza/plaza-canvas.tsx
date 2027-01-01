@@ -50,6 +50,7 @@ import {
   type ConnectionStatus,
   type PresenceConnection,
 } from "../../lib/plaza/presence-client";
+import { connectionText, countText } from "../../lib/plaza/status-text";
 import { ChatBubble } from "./chat-bubble";
 import { PlazaAvatar } from "./plaza-avatar";
 
@@ -308,20 +309,10 @@ export function PlazaCanvas({ avatar }: { avatar: AvatarData }) {
           送信
         </button>
       </form>
-      <p role="status" data-connection={status} style={{ fontSize: 12, margin: "4px 0" }}>
-        {statusText(status, presence.others.size + 1)}
+      <p data-connection={status} style={{ fontSize: 12, margin: "4px 0" }}>
+        <span role="status">{connectionText(status)}</span>
+        {countText(status, presence.others.size + 1)}
       </p>
     </>
   );
-}
-
-function statusText(status: ConnectionStatus, count: number): string {
-  switch (status) {
-    case "connecting":
-      return "接続しています…";
-    case "online":
-      return `オンライン（${count}人が広場にいます）`;
-    case "offline":
-      return "オフライン（再接続を試しています。自分のアバターは動かせます）";
-  }
 }
