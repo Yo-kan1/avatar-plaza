@@ -412,6 +412,9 @@ func TestChatIsTrimmedAndInvalidChatsAreIgnored(t *testing.T) {
 
 func TestChatTooSoonIsIgnored(t *testing.T) {
 	s := newPresenceServer(defaultAllowedOrigins)
+	// 本番の300msだと、CIの遅延で「2」が間隔を超えて届き間欠的に失敗する。
+	// このテストが作った s だけを、サーバー起動前（goroutine が読み始める前）に長くする。
+	s.chatInterval = 2 * time.Second
 	url := startServer(t, s)
 	a, b, _, _ := enterTwo(t, url)
 
